@@ -1,0 +1,17 @@
+{
+  "name": "EcoPatitas \u2014 Ba\u00f1o Ecol\u00f3gico para Perritos",
+  "short_name": "EcoPatitas",
+  "description": "Manual animado, tarjeta de sellos y cuidado del ba\u00f1o ecol\u00f3gico de tu perrito.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fafaf9",
+  "theme_color": "#26884c",
+  "icons": [
+    {
+      "src": "/paw-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
