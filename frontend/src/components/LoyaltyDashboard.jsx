@@ -11,6 +11,9 @@ import {
   Edit3,
   Sparkles,
   Calendar,
+  CalendarPlus,
+  Download,
+  ExternalLink,
   QrCode,
   Camera,
   Trash2,
@@ -78,6 +81,40 @@ function extractStoragePath(publicUrl) {
   return publicUrl.slice(idx + marker.length).split('?')[0];
 }
 
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function formatLocalCalendarStamp(date) {
+  return (
+    `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}` +
+    `T${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`
+  );
+}
+
+function formatUtcCalendarStamp(date) {
+  return (
+    `${date.getUTCFullYear()}${pad2(date.getUTCMonth() + 1)}${pad2(date.getUTCDate())}` +
+    `T${pad2(date.getUTCHours())}${pad2(date.getUTCMinutes())}${pad2(date.getUTCSeconds())}Z`
+  );
+}
+
+function escapeIcsText(value) {
+  return String(value || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+}
+
+function buildReminderDate(daysRemaining) {
+  const daysUntilReminder = daysRemaining > 2 ? daysRemaining - 2 : 1;
+  const target = new Date();
+  target.setDate(target.getDate() + daysUntilReminder);
+  target.setHours(10, 0, 0, 0);
+  return target;
+}
+
 export default function LoyaltyDashboard({
   user,
   card,
@@ -92,6 +129,8 @@ export default function LoyaltyDashboard({
   const [petAvatarInput, setPetAvatarInput] = useState(user?.pet_avatar || '🐶');
   const [copiedShare, setCopiedShare] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [calendarMenuOpen, setCalendarMenuOpen] = useState(false);
+  const [calendarSaved, setCalendarSaved] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const fileInputRef = useRef(null);
@@ -275,6 +314,69 @@ export default function LoyaltyDashboard({
   };
 
   const reorderMsg = `¡Hola ${BRAND_CONFIG.name}! 🐾 Quiero pedir un repuesto de pasto tamaño ${sizeInfo.name} ($${sizeInfo.refillPrice} MXN) para ${user.pet_name}. Mi código de cliente es ${user.member_code}.`;
+
+  const reminderDate = buildReminderDate(daysRemaining);
+  const reminderEndDate = new Date(reminderDate.getTime() + 30 * 60 * 1000);
+  const reminderDateLabel = reminderDate.toLocaleDateString('es-MX', {
+    day: 'numeric',
+    month: 'short',
+  });
+  const reminderTitle = `🌱 Pedir repuesto de pasto para ${user.pet_name} (${BRAND_CONFIG.name})`;
+  const reminderDetails = [
+    `Es buen momento para pedir tu repuesto de pasto tamaño ${sizeInfo.name} ($${sizeInfo.refillPrice} MXN) para ${user.pet_name}.`,
+    `Tu código de cliente: ${user.member_code}`,
+    `Pídelo directo aquí: ${getWhatsAppLink(reorderMsg)}`,
+    `Tu tarjeta: ${window.location.origin}`,
+  ].join('\n');
+
+  const googleCalendarUrl =
+    'https://calendar.google.com/calendar/render?action=TEMPLATE' +
+    `&text=${encodeURIComponent(reminderTitle)}` +
+    `&dates=${formatLocalCalendarStamp(reminderDate)}/${formatLocalCalendarStamp(reminderEndDate)}` +
+    `&details=${encodeURIComponent(reminderDetails)}`;
+
+  const handleDownloadIcs = () => {
+    const uid = `ecopatitas-${user.member_code}-${formatLocalCalendarStamp(reminderDate)}@ecopatitas.app`;
+    const icsLines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      `PRODID:-//${escapeIcsText(BRAND_CONFIG.name)}//Vida del Pasto//ES`,
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      'BEGIN:VEVENT',
+      `UID:${uid}`,
+      `DTSTAMP:${formatUtcCalendarStamp(new Date())}`,
+      `DTSTART:${formatLocalCalendarStamp(reminderDate)}`,
+      `DTEND:${formatLocalCalendarStamp(reminderEndDate)}`,
+      `SUMMARY:${escapeIcsText(reminderTitle)}`,
+      `DESCRIPTION:${escapeIcsText(reminderDetails)}`,
+      `URL:${window.location.origin}`,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${escapeIcsText(reminderTitle)}`,
+      'TRIGGER:-PT0M',
+      'END:VALARM',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ];
+    const blob = new Blob([icsLines.join('\r\n') + '\r\n'], {
+      type: 'text/calendar;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const safeName = String(user.pet_name || 'mascota')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'mascota';
+    link.download = `recordatorio-pasto-${safeName}.ics`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setCalendarSaved(true);
+    setTimeout(() => setCalendarSaved(false), 3500);
+  };
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8 pb-28 space-y-8">
@@ -579,15 +681,63 @@ export default function LoyaltyDashboard({
               </p>
             </div>
 
-            <a
-              href={getWhatsAppLink(reorderMsg)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-[#25D366] hover:bg-[#20bd5a] text-white font-bold text-sm transition-colors shadow-sm"
-            >
-              <MessageCircle className="w-4 h-4" />
-              Pedir repuesto para {user.pet_name} (${sizeInfo.refillPrice})
-            </a>
+            <div className="space-y-2.5">
+              <a
+                href={getWhatsAppLink(reorderMsg)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-[#25D366] hover:bg-[#20bd5a] text-white font-bold text-sm transition-colors shadow-sm"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Pedir repuesto para {user.pet_name} (${sizeInfo.refillPrice})
+              </a>
+
+              <button
+                type="button"
+                onClick={() => setCalendarMenuOpen((prev) => !prev)}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-eco-50 hover:bg-eco-100 border border-eco-200 text-eco-800 font-bold text-xs transition-colors"
+              >
+                <CalendarPlus className="w-4 h-4" />
+                Agendar recordatorio ({reminderDateLabel})
+              </button>
+
+              {calendarMenuOpen && (
+                <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200 space-y-2">
+                  <p className="text-[11px] font-semibold text-stone-600 text-center">
+                    Te avisaremos el <strong className="text-stone-800">{reminderDateLabel} a las 10:00 AM</strong>{' '}
+                    {daysRemaining > 2 ? '(2 días antes de renovar)' : '(para que no se te pase)'}.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadIcs}
+                      className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 font-bold text-xs transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5 text-eco-600" />
+                      iPhone / Outlook (.ics)
+                    </button>
+                    <a
+                      href={googleCalendarUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        setCalendarSaved(true);
+                        setTimeout(() => setCalendarSaved(false), 3500);
+                      }}
+                      className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 font-bold text-xs transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-eco-600" />
+                      Google Calendar
+                    </a>
+                  </div>
+                  {calendarSaved && (
+                    <div className="flex items-center justify-center gap-1 text-[11px] font-bold text-eco-700">
+                      <Check className="w-3.5 h-3.5" /> Recordatorio listo para guardar en tu calendario
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="bg-gradient-to-br from-stone-900 to-eco-900 text-white rounded-3xl p-6 shadow-lg space-y-4">

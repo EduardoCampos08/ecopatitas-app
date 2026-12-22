@@ -1,7 +1,8 @@
 {
-  "name": "EcoPatitas \u2014 Ba\u00f1o Ecol\u00f3gico para Perritos",
+  "name": "EcoPatitas — Baño Ecológico para Perritos",
   "short_name": "EcoPatitas",
-  "description": "Manual animado, tarjeta de sellos y cuidado del ba\u00f1o ecol\u00f3gico de tu perrito.",
+  "description": "Manual animado, tarjeta de sellos y cuidado del baño ecológico de tu perrito.",
+  "lang": "es",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#fafaf9",
@@ -11,7 +12,25 @@
       "src": "/paw-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

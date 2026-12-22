@@ -1,29 +1,35 @@
-# Actualización: Recuperar contraseña + Cierre estricto de CORS
+# Actualización: Íconos PNG (PWA) + Recordatorio en calendario
 
 Este ZIP contiene **únicamente los archivos nuevos y modificados**.
-**NO incluye** `frontend/src/data/content.js`, `.env`, `node_modules` ni `.git`.
+**NO incluye** `frontend/src/data/content.js`, `.env`, `backend/`, `supabase/`, `node_modules` ni `.git`, así que tu marca, llaves, CORS, recuperación de contraseña, foto real del perrito y escáner QR quedan intactos.
+**No requiere `npm install`.**
 
-## 1. Verificar variables antes de subir
-1. **Render -> Environment:** confirma que `FRONTEND_URL` sea tu URL exacta de Vercel (por ejemplo `https://tu-app.vercel.app`, sin diagonal final). Si usas varios dominios, sepáralos por coma.
-2. **Supabase -> Authentication -> URL Configuration:** verifica que tu URL de Vercel esté en **Site URL** o en **Redirect URLs** (necesario para que el enlace de recuperación regrese a tu app).
-3. **Supabase -> SQL Editor (opcional si no lo habías corrido):** ejecuta `supabase/security_prevent_role_change.sql`.
+## 1. Descomprimir desde Windows PowerShell
+Asegúrate de haber descargado el ZIP en `Downloads` y ejecuta:
 
-## 2. Descomprimir con PowerShell (Windows)
 ```powershell
 cd $HOME\Downloads
-Expand-Archive -Path .\ecopatitas-actualizacion-seguridad-password.zip -DestinationPath . -Force
+Expand-Archive -Path .\ecopatitas-actualizacion-pwa-calendario.zip -DestinationPath . -Force
 ```
 
-## 3. Subir a GitHub (no hay dependencias nuevas)
+## 2. Subir a GitHub (Vercel se redespliega solo)
 ```powershell
 cd $HOME\Downloads\ecopatitas-app
 git add .
-git commit -m "Agrega recuperar contrasena y cierra CORS en backend"
+git commit -m "Agrega iconos PNG PWA y recordatorio del pasto en calendario"
 git push
 ```
 
+## Nota si cambiaste el nombre de tu marca
+Si editaste `BRAND_CONFIG.name` en `frontend/src/data/content.js`, actualiza también `"EcoPatitas"` en:
+- `frontend/index.html` (`<title>` y `apple-mobile-web-app-title`)
+- `frontend/public/manifest.json` (`name` y `short_name`)
+
 ## Archivos incluidos
-- `backend/src/index.js` (modificado: cierra CORS, quita el `callback(null, true)` temporal y soporta múltiples URLs en `FRONTEND_URL`)
-- `frontend/src/components/AuthModal.jsx` (modificado: agrega "¿Olvidaste tu contraseña?", restablecimiento de contraseña y botón de ojo)
-- `frontend/src/App.jsx` (modificado: detecta `PASSWORD_RECOVERY` manteniendo la validación de error de `handleUpdatePet`)
-- `supabase/security_prevent_role_change.sql` (nuevo: trigger idempotente para impedir auto-ascenso a admin)
+- `frontend/public/apple-touch-icon.png` (180×180, fondo sólido verde para iPhone/iPad)
+- `frontend/public/icon-192.png` (192×192, ícono estándar PWA)
+- `frontend/public/icon-512.png` (512×512, ícono alta resolución PWA)
+- `frontend/public/icon-maskable-512.png` (512×512, zona segura para íconos adaptativos de Android)
+- `frontend/public/manifest.json` (actualizado con los PNG separados por `purpose`)
+- `frontend/index.html` (actualizado con `apple-touch-icon`, `icon-192.png` y `apple-mobile-web-app-title`)
+- `frontend/src/components/LoyaltyDashboard.jsx` (conserva foto real + QR y agrega botón para agendar recordatorio del pasto en `.ics` o Google Calendar)
