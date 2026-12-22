@@ -21,10 +21,8 @@ export default function Navbar({
 
   return (
     <>
-      {/* Top Navbar */}
       <header className="sticky top-0 z-40 border-b border-stone-200/80 glass-card">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
-          {/* Logo */}
           <button
             onClick={() => setActiveTab('landing')}
             className="flex items-center gap-2.5 group"
@@ -42,7 +40,6 @@ export default function Navbar({
             </div>
           </button>
 
-          {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-1 bg-stone-100/90 p-1 rounded-2xl border border-stone-200/70">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -64,7 +61,6 @@ export default function Navbar({
             })}
           </nav>
 
-          {/* User / Demo Badge */}
           <div className="flex items-center gap-2">
             {isDemoMode && (
               <span className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
@@ -76,9 +72,19 @@ export default function Navbar({
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setActiveTab('loyalty')}
-                  className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full bg-eco-50 border border-eco-200 hover:bg-eco-100 transition-colors"
+                  className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-eco-50 border border-eco-200 hover:bg-eco-100 transition-colors"
                 >
-                  <span className="text-base">{user.pet_avatar || '🐶'}</span>
+                  {user.pet_photo_url ? (
+                    <img
+                      src={user.pet_photo_url}
+                      alt={user.pet_name || 'Perrito'}
+                      className="w-7 h-7 rounded-full object-cover border border-white shadow-sm"
+                    />
+                  ) : (
+                    <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center text-base">
+                      {user.pet_avatar || '🐶'}
+                    </span>
+                  )}
                   <span className="text-xs font-bold text-eco-900 max-w-[90px] truncate">
                     {user.pet_name || user.nombre}
                   </span>
@@ -106,7 +112,6 @@ export default function Navbar({
         </div>
       </header>
 
-      {/* Mobile Bottom Navigation (App-like PWA experience) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200 px-2 pb-safe">
         <div className="flex items-center justify-around h-16">
           {navItems.map((item) => {

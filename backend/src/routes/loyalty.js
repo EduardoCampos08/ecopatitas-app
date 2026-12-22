@@ -54,6 +54,7 @@ router.get('/customers', requireAdmin, async (req, res) => {
         pet_name,
         pet_size,
         pet_avatar,
+        pet_photo_url,
         member_code,
         rol,
         loyalty_cards (

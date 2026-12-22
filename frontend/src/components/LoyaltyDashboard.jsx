@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useRef, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   Gift,
   Leaf,
@@ -11,14 +12,71 @@ import {
   Sparkles,
   Calendar,
   QrCode,
+  Camera,
+  Trash2,
+  Loader2,
+  X,
 } from 'lucide-react';
 import {
   BRAND_CONFIG,
   PRODUCT_SIZES,
   getWhatsAppLink,
 } from '../data/content';
+import { supabase } from '../lib/supabase';
 
 const PET_AVATARS = ['🐶', '🐕', '🐩', '🦮', '🐕‍🦺', '🐾'];
+const STORAGE_BUCKET = 'pet-photos';
+
+// Recorta al centro en cuadrado y comprime a JPEG 512x512 (~30-60 KB)
+function compressImageToSquareJpeg(file, targetSize = 512) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = () => {
+      try {
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        const out = Math.min(minSide, targetSize);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = out;
+        canvas.height = out;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, out, out);
+
+        canvas.toBlob(
+          (blob) => {
+            URL.revokeObjectURL(objectUrl);
+            if (!blob) return reject(new Error('No se pudo procesar la imagen.'));
+            resolve(blob);
+          },
+          'image/jpeg',
+          0.82
+        );
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Formato de imagen no compatible. Usa JPG, PNG o WebP.'));
+    };
+
+    img.src = objectUrl;
+  });
+}
+
+function extractStoragePath(publicUrl) {
+  if (!publicUrl) return null;
+  const marker = `/storage/v1/object/public/${STORAGE_BUCKET}/`;
+  const idx = publicUrl.indexOf(marker);
+  if (idx === -1) return null;
+  return publicUrl.slice(idx + marker.length).split('?')[0];
+}
 
 export default function LoyaltyDashboard({
   user,
@@ -33,6 +91,18 @@ export default function LoyaltyDashboard({
   const [petSizeInput, setPetSizeInput] = useState(user?.pet_size || 'mediano');
   const [petAvatarInput, setPetAvatarInput] = useState(user?.pet_avatar || '🐶');
   const [copiedShare, setCopiedShare] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (user) {
+      setPetNameInput(user.pet_name || 'Toby');
+      setPetSizeInput(user.pet_size || 'mediano');
+      setPetAvatarInput(user.pet_avatar || '🐶');
+    }
+  }, [user]);
 
   if (!user || !card) {
     return (
@@ -62,7 +132,6 @@ export default function LoyaltyDashboard({
   const totalCompras = card.total_compras || sellosActuales;
   const premiosDisponibles = card.premios_disponibles || 0;
 
-  // Grass Life Calculation
   const lastRenewalDate = card.last_grass_renewal ? new Date(card.last_grass_renewal) : new Date();
   const daysElapsed = Math.max(0, Math.floor((Date.now() - lastRenewalDate.getTime()) / (1000 * 60 * 60 * 24)));
   const totalLifeDays = sizeInfo.grassLifeDays;
@@ -76,18 +145,107 @@ export default function LoyaltyDashboard({
       ? { label: 'Próximo a renovar', bar: 'bg-amber-500', badge: 'bg-amber-100 text-amber-800' }
       : { label: '¡Hora de repuesto!', bar: 'bg-rose-500', badge: 'bg-rose-100 text-rose-800' };
 
-  // Eco-Impact Calculation
   const padsSaved = totalCompras * BRAND_CONFIG.padsSavedPerPurchase;
   const plasticKgSaved = (padsSaved * 0.045).toFixed(1);
 
+  const handlePhotoSelect = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setPhotoError('');
+    if (!file.type.startsWith('image/')) {
+      setPhotoError('Selecciona un archivo de imagen (JPG, PNG o WebP).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setPhotoError('La foto es demasiado pesada (máximo 10 MB).');
+      return;
+    }
+
+    setUploadingPhoto(true);
+    let uploadedPath = null;
+    try {
+      const compressedBlob = await compressImageToSquareJpeg(file, 512);
+
+      if (isDemoMode) {
+        const reader = new FileReader();
+        reader.onload = async () => {
+          await onUpdatePet({ pet_photo_url: reader.result });
+          setUploadingPhoto(false);
+        };
+        reader.onerror = () => {
+          setPhotoError('No se pudo leer la imagen.');
+          setUploadingPhoto(false);
+        };
+        reader.readAsDataURL(compressedBlob);
+        return;
+      }
+
+      if (!supabase) throw new Error('Supabase no está configurado.');
+
+      const previousUrl = user.pet_photo_url;
+      uploadedPath = `${user.id}/avatar-${Date.now()}.jpg`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .upload(uploadedPath, compressedBlob, {
+          contentType: 'image/jpeg',
+          upsert: true,
+        });
+
+      if (uploadErr) throw uploadErr;
+
+      const { data: publicData } = supabase.storage
+        .from(STORAGE_BUCKET)
+        .getPublicUrl(uploadedPath);
+
+      try {
+        await onUpdatePet({ pet_photo_url: publicData.publicUrl });
+      } catch (dbErr) {
+        supabase.storage.from(STORAGE_BUCKET).remove([uploadedPath]).catch(() => {});
+        throw dbErr;
+      }
+
+      const oldPath = extractStoragePath(previousUrl);
+      if (oldPath && oldPath !== uploadedPath && oldPath.startsWith(`${user.id}/`)) {
+        supabase.storage.from(STORAGE_BUCKET).remove([oldPath]).catch(() => {});
+      }
+    } catch (err) {
+      setPhotoError(err.message || 'No se pudo subir la foto. Intenta de nuevo.');
+    } finally {
+      if (!isDemoMode) setUploadingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    setPhotoError('');
+    setUploadingPhoto(true);
+    try {
+      const oldPath = extractStoragePath(user.pet_photo_url);
+      await onUpdatePet({ pet_photo_url: null });
+      if (!isDemoMode && supabase && oldPath && oldPath.startsWith(`${user.id}/`)) {
+        supabase.storage.from(STORAGE_BUCKET).remove([oldPath]).catch(() => {});
+      }
+    } catch (err) {
+      setPhotoError(err.message || 'No se pudo quitar la foto.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleSavePet = async (e) => {
     e.preventDefault();
-    await onUpdatePet({
-      pet_name: petNameInput.trim() || 'Toby',
-      pet_size: petSizeInput,
-      pet_avatar: petAvatarInput,
-    });
-    setEditingPet(false);
+    try {
+      await onUpdatePet({
+        pet_name: petNameInput.trim() || 'Toby',
+        pet_size: petSizeInput,
+        pet_avatar: petAvatarInput,
+      });
+      setEditingPet(false);
+    } catch (err) {
+      setPhotoError(err.message || 'No se pudieron guardar los cambios.');
+    }
   };
 
   const handleDemoStampClick = () => {
@@ -112,7 +270,7 @@ export default function LoyaltyDashboard({
         setTimeout(() => setCopiedShare(false), 2500);
       }
     } catch {
-      // user cancelled share
+      // cancelado por usuario
     }
   };
 
@@ -120,35 +278,85 @@ export default function LoyaltyDashboard({
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8 pb-28 space-y-8">
-      {/* PERSONALIZED PET HEADER */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-eco-100 border border-eco-200 flex items-center justify-center text-4xl shadow-inner">
-            {user.pet_avatar || '🐶'}
-          </div>
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-eco-600">
-              Espacio Personalizado
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handlePhotoSelect}
+        className="hidden"
+      />
+
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200 shadow-sm space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingPhoto}
+              title="Cambiar foto de tu perrito"
+              className="relative group w-20 h-20 rounded-2xl bg-eco-100 border-2 border-eco-200 flex items-center justify-center text-4xl shadow-inner overflow-hidden shrink-0 hover:border-eco-400 transition-colors"
+            >
+              {user.pet_photo_url ? (
+                <img
+                  src={user.pet_photo_url}
+                  alt={user.pet_name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span>{user.pet_avatar || '🐶'}</span>
+              )}
+
+              <span className="absolute bottom-1 right-1 w-7 h-7 rounded-xl bg-eco-600 text-white flex items-center justify-center shadow-md border-2 border-white group-hover:scale-105 transition-transform">
+                {uploadingPhoto ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+              </span>
+            </button>
+
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-eco-600">
+                Espacio Personalizado
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-stone-900">
+                El espacio de {user.pet_name} 🐾
+              </h1>
+              <p className="text-xs sm:text-sm text-stone-500">
+                Dueño: {user.nombre} · Baño tamaño{' '}
+                <strong className="text-stone-700 capitalize">{user.pet_size}</strong>
+              </p>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-stone-900">
-              El espacio de {user.pet_name} 🐾
-            </h1>
-            <p className="text-xs sm:text-sm text-stone-500">
-              Dueño: {user.nombre} · Baño tamaño <strong className="text-stone-700 capitalize">{user.pet_size}</strong>
-            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingPhoto}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-eco-50 hover:bg-eco-100 text-eco-800 border border-eco-200 text-xs font-bold transition-colors disabled:opacity-60"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              {user.pet_photo_url ? 'Cambiar foto' : 'Subir foto'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingPet(!editingPet)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-colors"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              {editingPet ? 'Cancelar' : 'Editar perrito'}
+            </button>
           </div>
         </div>
 
-        <button
-          onClick={() => setEditingPet(!editingPet)}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-colors"
-        >
-          <Edit3 className="w-3.5 h-3.5" />
-          {editingPet ? 'Cancelar' : 'Editar perrito'}
-        </button>
+        {photoError && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+            {photoError}
+          </div>
+        )}
       </div>
 
-      {/* EDIT PET FORM */}
       {editingPet && (
         <motion.form
           initial={{ opacity: 0, y: -8 }}
@@ -156,7 +364,20 @@ export default function LoyaltyDashboard({
           onSubmit={handleSavePet}
           className="bg-white rounded-3xl p-6 border-2 border-eco-200 shadow-md space-y-4"
         >
-          <h3 className="font-bold text-stone-900">Personaliza el perfil de tu mascota</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-bold text-stone-900">Personaliza el perfil de tu mascota</h3>
+            {user.pet_photo_url && (
+              <button
+                type="button"
+                onClick={handleRemovePhoto}
+                disabled={uploadingPhoto}
+                className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-700"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Quitar foto (usar emoji)
+              </button>
+            )}
+          </div>
+
           <div className="grid sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold text-stone-600 mb-1">Nombre del perrito</label>
@@ -181,7 +402,7 @@ export default function LoyaltyDashboard({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-stone-600 mb-1">Ícono</label>
+              <label className="block text-xs font-bold text-stone-600 mb-1">Emoji de respaldo</label>
               <div className="flex gap-1.5">
                 {PET_AVATARS.map((av) => (
                   <button
@@ -198,6 +419,7 @@ export default function LoyaltyDashboard({
               </div>
             </div>
           </div>
+
           <div className="flex justify-end">
             <button
               type="submit"
@@ -209,14 +431,11 @@ export default function LoyaltyDashboard({
         </motion.form>
       )}
 
-      {/* MAIN GRID: LOYALTY CARD + GRASS TRACKER & ECO IMPACT */}
       <div className="grid lg:grid-cols-12 gap-6">
-        {/* TARJETA DIGITAL DE CLIENTE FRECUENTE */}
         <div className="lg:col-span-7 space-y-4">
           <div className="relative rounded-[2rem] eco-gradient p-6 sm:p-8 text-white shadow-2xl shadow-eco-900/20 overflow-hidden">
             <div className="absolute -top-16 -right-16 w-48 h-48 rounded-full bg-white/10 blur-2xl" />
 
-            {/* Card Top Bar */}
             <div className="relative z-10 flex items-start justify-between gap-3 mb-6">
               <div>
                 <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-lime-200">
@@ -225,17 +444,31 @@ export default function LoyaltyDashboard({
                 <h2 className="text-2xl font-extrabold mt-0.5">{BRAND_CONFIG.name} Pass</h2>
               </div>
 
-              <div className="bg-white/15 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-white/20 text-right">
-                <div className="text-[10px] uppercase tracking-wider text-eco-100 flex items-center justify-end gap-1">
-                  <QrCode className="w-3 h-3" /> Código Cliente
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(true)}
+                className="flex items-center gap-2.5 bg-white text-stone-900 hover:bg-eco-50 px-3 py-2 rounded-2xl shadow-md transition-colors text-left"
+              >
+                <div className="p-1 bg-white rounded-lg border border-stone-200 shrink-0">
+                  <QRCodeSVG
+                    value={user.member_code}
+                    size={36}
+                    level="M"
+                    bgColor="#ffffff"
+                    fgColor="#111827"
+                  />
                 </div>
-                <div className="font-mono font-extrabold text-base tracking-widest">
-                  {user.member_code}
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-eco-700 flex items-center gap-1">
+                    <QrCode className="w-3 h-3" /> Ver mi QR
+                  </div>
+                  <div className="font-mono font-extrabold text-sm tracking-widest leading-tight">
+                    {user.member_code}
+                  </div>
                 </div>
-              </div>
+              </button>
             </div>
 
-            {/* Stamp Grid (8 Paws) */}
             <div className="relative z-10 grid grid-cols-4 gap-3 sm:gap-4 bg-black/15 rounded-3xl p-4 sm:p-5 border border-white/15">
               {Array.from({ length: metaSellos }).map((_, i) => {
                 const isStamped = i < sellosActuales;
@@ -263,7 +496,6 @@ export default function LoyaltyDashboard({
               })}
             </div>
 
-            {/* Card Footer */}
             <div className="relative z-10 mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs sm:text-sm text-eco-50">
                 Te faltan <strong className="text-lime-300 text-base">{metaSellos - sellosActuales}</strong>{' '}
@@ -281,7 +513,6 @@ export default function LoyaltyDashboard({
             </div>
           </div>
 
-          {/* Premio Disponible Banner */}
           {premiosDisponibles > 0 && (
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
@@ -297,7 +528,7 @@ export default function LoyaltyDashboard({
                     ¡Tienes {premiosDisponibles} premio{premiosDisponibles > 1 ? 's' : ''} disponible{premiosDisponibles > 1 ? 's' : ''}! 🎉
                   </div>
                   <div className="text-xs text-stone-600">
-                    Muestra tu código <strong>{user.member_code}</strong> por WhatsApp para canjear tu {BRAND_CONFIG.rewardText}.
+                    Muestra tu QR o código <strong>{user.member_code}</strong> para canjear tu {BRAND_CONFIG.rewardText}.
                   </div>
                 </div>
               </div>
@@ -313,9 +544,7 @@ export default function LoyaltyDashboard({
           )}
         </div>
 
-        {/* RIGHT COLUMN: GRASS LIFE METER + ECO IMPACT */}
         <div className="lg:col-span-5 space-y-6">
-          {/* MEDIDOR DE VIDA DEL PASTO */}
           <div className="bg-white rounded-3xl p-6 border border-stone-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -361,7 +590,6 @@ export default function LoyaltyDashboard({
             </a>
           </div>
 
-          {/* TARJETA DE IMPACTO ECOLÓGICO */}
           <div className="bg-gradient-to-br from-stone-900 to-eco-900 text-white rounded-3xl p-6 shadow-lg space-y-4">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-lime-300">
@@ -397,6 +625,71 @@ export default function LoyaltyDashboard({
           </div>
         </div>
       </div>
+
+      <AnimatePresence>
+        {qrModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setQrModalOpen(false)}
+            className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-[2rem] max-w-xs w-full p-6 text-center shadow-2xl relative space-y-4"
+            >
+              <button
+                onClick={() => setQrModalOpen(false)}
+                className="absolute top-4 right-4 p-2 rounded-xl text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                aria-label="Cerrar QR"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="flex flex-col items-center gap-2">
+                {user.pet_photo_url ? (
+                  <img
+                    src={user.pet_photo_url}
+                    alt={user.pet_name}
+                    className="w-16 h-16 rounded-2xl object-cover border-2 border-eco-200 shadow-sm"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-2xl bg-eco-100 flex items-center justify-center text-3xl">
+                    {user.pet_avatar || '🐶'}
+                  </div>
+                )}
+                <h3 className="text-xl font-extrabold text-stone-900">{user.pet_name}</h3>
+                <p className="text-xs text-stone-500">
+                  Muestra este código al recibir tu compra para sumar tu huellita
+                </p>
+              </div>
+
+              <div className="inline-flex p-4 bg-white rounded-3xl border-2 border-stone-200 shadow-inner">
+                <QRCodeSVG
+                  value={user.member_code}
+                  size={200}
+                  level="M"
+                  bgColor="#ffffff"
+                  fgColor="#111827"
+                />
+              </div>
+
+              <div className="bg-eco-50 border border-eco-200 rounded-2xl py-2.5 px-4">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-eco-700">
+                  Código de cliente
+                </div>
+                <div className="font-mono text-2xl font-extrabold tracking-[0.2em] text-stone-900">
+                  {user.member_code}
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
