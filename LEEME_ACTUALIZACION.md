@@ -1,48 +1,29 @@
-# Actualización: Foto real del perrito + Escáner QR
+# Actualización: Recuperar contraseña + Cierre estricto de CORS
 
 Este ZIP contiene **únicamente los archivos nuevos y modificados**.
-**NO incluye** `frontend/src/data/content.js`, `.env`, `node_modules` ni `.git`, así que tu marca, precios, WhatsApp y llaves quedan intactos.
+**NO incluye** `frontend/src/data/content.js`, `.env`, `node_modules` ni `.git`.
 
-## 1. Supabase (solo una vez)
-1. Abre tu proyecto en Supabase -> **SQL Editor** -> **New query**.
-2. Pega y ejecuta todo el contenido de `supabase/update_photo_qr.sql`.
-3. Confirma que aparezca `Success. No rows returned` y que en **Storage** exista el bucket público `pet-photos`.
+## 1. Verificar variables antes de subir
+1. **Render -> Environment:** confirma que `FRONTEND_URL` sea tu URL exacta de Vercel (por ejemplo `https://tu-app.vercel.app`, sin diagonal final). Si usas varios dominios, sepáralos por coma.
+2. **Supabase -> Authentication -> URL Configuration:** verifica que tu URL de Vercel esté en **Site URL** o en **Redirect URLs** (necesario para que el enlace de recuperación regrese a tu app).
+3. **Supabase -> SQL Editor (opcional si no lo habías corrido):** ejecuta `supabase/security_prevent_role_change.sql`.
 
-## 2. Descomprimir sobre tu carpeta actual
-
-### En Windows (PowerShell)
+## 2. Descomprimir con PowerShell (Windows)
 ```powershell
 cd $HOME\Downloads
-Expand-Archive -Path .\ecopatitas-actualizacion-foto-qr.zip -DestinationPath . -Force
+Expand-Archive -Path .\ecopatitas-actualizacion-seguridad-password.zip -DestinationPath . -Force
 ```
 
-### En Mac (Terminal)
-```bash
-cd ~/Downloads
-unzip -o ecopatitas-actualizacion-foto-qr.zip
-```
-
-## 3. Instalar las dependencias nuevas (QR)
-```powershell
-cd $HOME\Downloads\ecopatitas-app\frontend
-npm install
-```
-*(En Mac: `cd ~/Downloads/ecopatitas-app/frontend && npm install`)*
-
-## 4. Subir a GitHub (Vercel y Render se actualizan solos)
+## 3. Subir a GitHub (no hay dependencias nuevas)
 ```powershell
 cd $HOME\Downloads\ecopatitas-app
 git add .
-git commit -m "Agrega foto real del perrito y escaner QR"
+git commit -m "Agrega recuperar contrasena y cierra CORS en backend"
 git push
 ```
 
 ## Archivos incluidos
-- `supabase/update_photo_qr.sql` (nuevo)
-- `backend/src/routes/loyalty.js` (modificado: incluye `pet_photo_url`)
-- `frontend/package.json` (modificado: agrega `qrcode.react` y `html5-qrcode`)
-- `frontend/src/App.jsx` (modificado: propaga errores en `handleUpdatePet`)
-- `frontend/src/components/Navbar.jsx` (modificado: muestra foto real del perrito)
-- `frontend/src/components/LoyaltyDashboard.jsx` (modificado: subida/compresión de foto + QR en grande)
-- `frontend/src/components/AdminPanel.jsx` (modificado: botón Escanear QR + cliente escaneado + fotos)
-- `frontend/src/components/QrScannerModal.jsx` (nuevo: cámara trasera + subir captura del QR)
+- `backend/src/index.js` (modificado: cierra CORS, quita el `callback(null, true)` temporal y soporta múltiples URLs en `FRONTEND_URL`)
+- `frontend/src/components/AuthModal.jsx` (modificado: agrega "¿Olvidaste tu contraseña?", restablecimiento de contraseña y botón de ojo)
+- `frontend/src/App.jsx` (modificado: detecta `PASSWORD_RECOVERY` manteniendo la validación de error de `handleUpdatePet`)
+- `supabase/security_prevent_role_change.sql` (nuevo: trigger idempotente para impedir auto-ascenso a admin)

@@ -11,6 +11,7 @@ import { DEMO_CUSTOMERS, BRAND_CONFIG } from './data/content';
 export default function App() {
   const [activeTab, setActiveTab] = useState('landing');
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
 
   // Live Supabase states
   const [session, setSession] = useState(null);
@@ -70,8 +71,12 @@ export default function App() {
       if (s?.user) fetchUserData(s.user.id);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMode(true);
+        setAuthModalOpen(true);
+      }
       if (s?.user) {
         fetchUserData(s.user.id);
       } else {
@@ -255,8 +260,16 @@ export default function App() {
 
       <AuthModal
         isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
+        initialMode={recoveryMode ? 'reset' : 'login'}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setRecoveryMode(false);
+        }}
         onAuthSuccess={() => session?.user && fetchUserData(session.user.id)}
+        onRecoveryComplete={() => {
+          setRecoveryMode(false);
+          setActiveTab('loyalty');
+        }}
       />
     </div>
   );
