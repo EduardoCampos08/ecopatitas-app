@@ -1,35 +1,27 @@
-# Actualización: Íconos PNG (PWA) + Recordatorio en calendario
+# Actualización: Recordatorio recurrente para regar el pasto
 
 Este ZIP contiene **únicamente los archivos nuevos y modificados**.
-**NO incluye** `frontend/src/data/content.js`, `.env`, `backend/`, `supabase/`, `node_modules` ni `.git`, así que tu marca, llaves, CORS, recuperación de contraseña, foto real del perrito y escáner QR quedan intactos.
+**NO incluye** `frontend/src/data/content.js`, `.env`, `App.jsx`, `AuthModal.jsx`, `backend/`, `supabase/`, los íconos PNG, `node_modules` ni `.git`.
 **No requiere `npm install`.**
 
 ## 1. Descomprimir desde Windows PowerShell
-Asegúrate de haber descargado el ZIP en `Downloads` y ejecuta:
+Asegúrate de estar en `Downloads` (donde se descargó el ZIP) y ejecuta:
 
 ```powershell
 cd $HOME\Downloads
-Expand-Archive -Path .\ecopatitas-actualizacion-pwa-calendario.zip -DestinationPath . -Force
+Expand-Archive -Path .\ecopatitas-actualizacion-riego-calendario.zip -DestinationPath . -Force
 ```
 
 ## 2. Subir a GitHub (Vercel se redespliega solo)
 ```powershell
 cd $HOME\Downloads\ecopatitas-app
 git add .
-git commit -m "Agrega iconos PNG PWA y recordatorio del pasto en calendario"
+git commit -m "Agrega recordatorio recurrente para regar el pasto"
 git push
 ```
 
-## Nota si cambiaste el nombre de tu marca
-Si editaste `BRAND_CONFIG.name` en `frontend/src/data/content.js`, actualiza también `"EcoPatitas"` en:
-- `frontend/index.html` (`<title>` y `apple-mobile-web-app-title`)
-- `frontend/public/manifest.json` (`name` y `short_name`)
-
 ## Archivos incluidos
-- `frontend/public/apple-touch-icon.png` (180×180, fondo sólido verde para iPhone/iPad)
-- `frontend/public/icon-192.png` (192×192, ícono estándar PWA)
-- `frontend/public/icon-512.png` (512×512, ícono alta resolución PWA)
-- `frontend/public/icon-maskable-512.png` (512×512, zona segura para íconos adaptativos de Android)
-- `frontend/public/manifest.json` (actualizado con los PNG separados por `purpose`)
-- `frontend/index.html` (actualizado con `apple-touch-icon`, `icon-192.png` y `apple-mobile-web-app-title`)
-- `frontend/src/components/LoyaltyDashboard.jsx` (conserva foto real + QR y agrega botón para agendar recordatorio del pasto en `.ics` o Google Calendar)
+- `frontend/src/lib/calendar.js` *(nuevo)*: helpers compartidos para `.ics` y Google Calendar (incluye regla de repetición `RRULE`).
+- `frontend/src/components/WaterReminderPanel.jsx` *(nuevo)*: selector de frecuencia (`Cada 2 días` o `Cada 3 días`) y hora (`9:00 AM`, `12:00 PM`, `6:00 PM`) con descarga `.ics` (iPhone/Outlook) y enlace a Google Calendar.
+- `frontend/src/components/LoyaltyDashboard.jsx` *(modificado)*: conserva foto real del perrito, QR y recordatorio de repuesto, y añade el botón **Regar pasto** dentro de **Vida del Pasto**.
+- `frontend/src/components/AnimatedManual.jsx` *(modificado)*: agrega el botón **Agendar recordatorio de riego** dentro del paso 2 (**Riego inteligente**).

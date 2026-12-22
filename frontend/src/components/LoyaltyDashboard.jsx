@@ -12,6 +12,7 @@ import {
   Sparkles,
   Calendar,
   CalendarPlus,
+  Droplets,
   Download,
   ExternalLink,
   QrCode,
@@ -26,6 +27,14 @@ import {
   getWhatsAppLink,
 } from '../data/content';
 import { supabase } from '../lib/supabase';
+import {
+  buildRenewalReminderDate,
+  buildGoogleCalendarUrl,
+  downloadIcsEvent,
+  formatLocalCalendarStamp,
+  slugifyFilenamePart,
+} from '../lib/calendar';
+import WaterReminderPanel from './WaterReminderPanel';
 
 const PET_AVATARS = ['🐶', '🐕', '🐩', '🦮', '🐕‍🦺', '🐾'];
 const STORAGE_BUCKET = 'pet-photos';
@@ -81,40 +90,6 @@ function extractStoragePath(publicUrl) {
   return publicUrl.slice(idx + marker.length).split('?')[0];
 }
 
-function pad2(n) {
-  return String(n).padStart(2, '0');
-}
-
-function formatLocalCalendarStamp(date) {
-  return (
-    `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}` +
-    `T${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`
-  );
-}
-
-function formatUtcCalendarStamp(date) {
-  return (
-    `${date.getUTCFullYear()}${pad2(date.getUTCMonth() + 1)}${pad2(date.getUTCDate())}` +
-    `T${pad2(date.getUTCHours())}${pad2(date.getUTCMinutes())}${pad2(date.getUTCSeconds())}Z`
-  );
-}
-
-function escapeIcsText(value) {
-  return String(value || '')
-    .replace(/\\/g, '\\\\')
-    .replace(/\n/g, '\\n')
-    .replace(/,/g, '\\,')
-    .replace(/;/g, '\\;');
-}
-
-function buildReminderDate(daysRemaining) {
-  const daysUntilReminder = daysRemaining > 2 ? daysRemaining - 2 : 1;
-  const target = new Date();
-  target.setDate(target.getDate() + daysUntilReminder);
-  target.setHours(10, 0, 0, 0);
-  return target;
-}
-
 export default function LoyaltyDashboard({
   user,
   card,
@@ -129,7 +104,7 @@ export default function LoyaltyDashboard({
   const [petAvatarInput, setPetAvatarInput] = useState(user?.pet_avatar || '🐶');
   const [copiedShare, setCopiedShare] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
-  const [calendarMenuOpen, setCalendarMenuOpen] = useState(false);
+  const [activeReminderMenu, setActiveReminderMenu] = useState(null); // null | 'renewal' | 'water'
   const [calendarSaved, setCalendarSaved] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState('');
@@ -315,8 +290,7 @@ export default function LoyaltyDashboard({
 
   const reorderMsg = `¡Hola ${BRAND_CONFIG.name}! 🐾 Quiero pedir un repuesto de pasto tamaño ${sizeInfo.name} ($${sizeInfo.refillPrice} MXN) para ${user.pet_name}. Mi código de cliente es ${user.member_code}.`;
 
-  const reminderDate = buildReminderDate(daysRemaining);
-  const reminderEndDate = new Date(reminderDate.getTime() + 30 * 60 * 1000);
+  const reminderDate = buildRenewalReminderDate(daysRemaining);
   const reminderDateLabel = reminderDate.toLocaleDateString('es-MX', {
     day: 'numeric',
     month: 'short',
@@ -329,51 +303,26 @@ export default function LoyaltyDashboard({
     `Tu tarjeta: ${window.location.origin}`,
   ].join('\n');
 
-  const googleCalendarUrl =
-    'https://calendar.google.com/calendar/render?action=TEMPLATE' +
-    `&text=${encodeURIComponent(reminderTitle)}` +
-    `&dates=${formatLocalCalendarStamp(reminderDate)}/${formatLocalCalendarStamp(reminderEndDate)}` +
-    `&details=${encodeURIComponent(reminderDetails)}`;
+  const googleCalendarUrl = buildGoogleCalendarUrl({
+    title: reminderTitle,
+    details: reminderDetails,
+    startDate: reminderDate,
+    durationMinutes: 30,
+  });
 
   const handleDownloadIcs = () => {
     const uid = `ecopatitas-${user.member_code}-${formatLocalCalendarStamp(reminderDate)}@ecopatitas.app`;
-    const icsLines = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      `PRODID:-//${escapeIcsText(BRAND_CONFIG.name)}//Vida del Pasto//ES`,
-      'CALSCALE:GREGORIAN',
-      'METHOD:PUBLISH',
-      'BEGIN:VEVENT',
-      `UID:${uid}`,
-      `DTSTAMP:${formatUtcCalendarStamp(new Date())}`,
-      `DTSTART:${formatLocalCalendarStamp(reminderDate)}`,
-      `DTEND:${formatLocalCalendarStamp(reminderEndDate)}`,
-      `SUMMARY:${escapeIcsText(reminderTitle)}`,
-      `DESCRIPTION:${escapeIcsText(reminderDetails)}`,
-      `URL:${window.location.origin}`,
-      'BEGIN:VALARM',
-      'ACTION:DISPLAY',
-      `DESCRIPTION:${escapeIcsText(reminderTitle)}`,
-      'TRIGGER:-PT0M',
-      'END:VALARM',
-      'END:VEVENT',
-      'END:VCALENDAR',
-    ];
-    const blob = new Blob([icsLines.join('\r\n') + '\r\n'], {
-      type: 'text/calendar;charset=utf-8',
+    const safeName = slugifyFilenamePart(user.pet_name, 'mascota');
+    downloadIcsEvent({
+      filename: `recordatorio-pasto-${safeName}.ics`,
+      uid,
+      prodName: BRAND_CONFIG.name,
+      title: reminderTitle,
+      details: reminderDetails,
+      startDate: reminderDate,
+      durationMinutes: 30,
+      url: window.location.origin,
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const safeName = String(user.pet_name || 'mascota')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'mascota';
-    link.download = `recordatorio-pasto-${safeName}.ics`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
     setCalendarSaved(true);
     setTimeout(() => setCalendarSaved(false), 3500);
   };
@@ -692,16 +641,39 @@ export default function LoyaltyDashboard({
                 Pedir repuesto para {user.pet_name} (${sizeInfo.refillPrice})
               </a>
 
-              <button
-                type="button"
-                onClick={() => setCalendarMenuOpen((prev) => !prev)}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-eco-50 hover:bg-eco-100 border border-eco-200 text-eco-800 font-bold text-xs transition-colors"
-              >
-                <CalendarPlus className="w-4 h-4" />
-                Agendar recordatorio ({reminderDateLabel})
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveReminderMenu((prev) => (prev === 'renewal' ? null : 'renewal'))
+                  }
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl border font-bold text-xs transition-colors ${
+                    activeReminderMenu === 'renewal'
+                      ? 'bg-eco-600 text-white border-eco-600 shadow-sm'
+                      : 'bg-eco-50 hover:bg-eco-100 border-eco-200 text-eco-800'
+                  }`}
+                >
+                  <CalendarPlus className="w-4 h-4 shrink-0" />
+                  Repuesto ({reminderDateLabel})
+                </button>
 
-              {calendarMenuOpen && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveReminderMenu((prev) => (prev === 'water' ? null : 'water'))
+                  }
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl border font-bold text-xs transition-colors ${
+                    activeReminderMenu === 'water'
+                      ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                      : 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-800'
+                  }`}
+                >
+                  <Droplets className="w-4 h-4 shrink-0" />
+                  Regar pasto
+                </button>
+              </div>
+
+              {activeReminderMenu === 'renewal' && (
                 <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200 space-y-2">
                   <p className="text-[11px] font-semibold text-stone-600 text-center">
                     Te avisaremos el <strong className="text-stone-800">{reminderDateLabel} a las 10:00 AM</strong>{' '}
@@ -736,6 +708,14 @@ export default function LoyaltyDashboard({
                     </div>
                   )}
                 </div>
+              )}
+
+              {activeReminderMenu === 'water' && (
+                <WaterReminderPanel
+                  petName={user.pet_name}
+                  memberCode={user.member_code}
+                  compact
+                />
               )}
             </div>
           </div>

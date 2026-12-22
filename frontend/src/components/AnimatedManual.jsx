@@ -12,8 +12,10 @@ import {
   CheckCircle2,
   Circle,
   AlertCircle,
+  CalendarPlus,
   ChevronDown,
 } from 'lucide-react';
+import WaterReminderPanel from './WaterReminderPanel';
 import {
   CARE_MANUAL_STEPS,
   TRAINING_CHECKLIST,
@@ -100,6 +102,7 @@ export default function AnimatedManual() {
   const [stepIdx, setStepIdx] = useState(0);
   const [direction, setDirection] = useState(1);
   const [openSos, setOpenSos] = useState('chew');
+  const [showWaterReminder, setShowWaterReminder] = useState(false);
   const [completedDays, setCompletedDays] = useState(() => {
     try {
       const saved = localStorage.getItem('ecopatitas_training_days');
@@ -228,6 +231,27 @@ export default function AnimatedManual() {
                     </motion.div>
                   ))}
                 </div>
+
+                {currentStep.iconType === 'water' && (
+                  <div className="pt-1 space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowWaterReminder((prev) => !prev)}
+                      className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold transition-colors ${
+                        showWaterReminder
+                          ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                          : 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-800'
+                      }`}
+                    >
+                      <CalendarPlus className="w-4 h-4" />
+                      {showWaterReminder
+                        ? 'Ocultar recordatorio de riego'
+                        : 'Agendar recordatorio de riego'}
+                    </button>
+
+                    {showWaterReminder && <WaterReminderPanel compact />}
+                  </div>
+                )}
               </div>
             </motion.div>
           </AnimatePresence>
